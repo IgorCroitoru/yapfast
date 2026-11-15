@@ -4449,7 +4449,7 @@ export component YapfastWindow inherits Window {
             refresh-devices => { root.refresh-devices(); }
             preferences-changed => { root.preferences-changed(); }
         }
-        if root.settings-section == 9: KeybindSettings {
+        if root.settings-section == 99: KeybindSettings {
             key-names: root.keybind-names; recording: root.keybind-recording; note: root.keybinds-note;
             record(index) => { root.record-keybind(index); }
             clear(index) => { root.clear-keybind(index); }

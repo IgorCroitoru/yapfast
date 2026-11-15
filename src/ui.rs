@@ -422,7 +422,7 @@ fn watch_window(window: &YapfastWindow, adapter: &Rc<RefCell<Adapter>>) {
                         if std::env::var("SLINT_SCALE_FACTOR").is_err()
                             && let Some(scale) = window
                                 .window()
-                                .with_winit_window(|winit| winit.scale_factor() as f32)
+                                .with_winit_window(zoom::window_display_scale)
                         {
                             base.set(scale);
                         }
@@ -514,8 +514,13 @@ fn watch_window(window: &YapfastWindow, adapter: &Rc<RefCell<Adapter>>) {
                     move_loop::moved(&weak);
                     // Once for the events a move or resize sends together.
                     if !placing.replace(true) {
-                        let (weak, adapter, placing) =
-                            (weak.clone(), adapter.clone(), placing.clone());
+                        let (weak, adapter, placing, base, level) = (
+                            weak.clone(),
+                            adapter.clone(),
+                            placing.clone(),
+                            base.clone(),
+                            level.clone(),
+                        );
                         slint::Timer::single_shot(Duration::ZERO, move || {
                             placing.set(false);
                             if let (Some(adapter), Some(window)) =
@@ -523,6 +528,22 @@ fn watch_window(window: &YapfastWindow, adapter: &Rc<RefCell<Adapter>>) {
                             {
                                 window.set_window_maximized(window.window().is_maximized());
                                 placement::moved(&mut adapter.borrow_mut(), &window);
+                            }
+                            // A window held to one display's density, as by
+                            // Windows' HIGHDPIAWARE compatibility setting, is
+                            // sent no ScaleFactorChanged on the others. The
+                            // monitor it has come to still names its own
+                            // scale, so a move can already mean another one.
+                            if cfg!(windows)
+                                && let Some(window) = weak.upgrade()
+                                && std::env::var("SLINT_SCALE_FACTOR").is_err()
+                                && let Some(scale) = window
+                                    .window()
+                                    .with_winit_window(zoom::window_display_scale)
+                                && (scale - base.get()).abs() >= f32::EPSILON
+                            {
+                                base.set(scale);
+                                zoom::apply(window.window(), base.get(), level.get());
                             }
                         });
                     }
@@ -1801,6 +1822,7 @@ impl Layout {
         if !cosmetics.server_tags {
             row.tag = SharedString::default();
             row.tag_badge = SharedString::default();
+            row.tag_server = SharedString::default();
         }
         if message.timestamp != 0 {
             let (twelve_hour, with_seconds) = (self.twelve_hour_clock, self.clock_seconds);
@@ -2209,6 +2231,9 @@ struct Adapter {
     /// The emoji the open card shows, so the card is built again as what
     /// Discord says of its server arrives.
     emoji_card: Option<emoji_text::Target>,
+    /// The server tag the open card shows, so the card is built again as what
+    /// Discord says of its server arrives.
+    tag_card: Option<profile::ShownTag>,
     /// Pictures a picker's tiles draw, shown together once they settle.
     picker_due: slint::Timer,
     /// The sticker whose card is open, by its message's item and its
@@ -2568,6 +2593,7 @@ impl Adapter {
                 video_cell: Cell::new((0, 0)),
                 pictures: HashMap::new(),
                 emoji_card: None,
+                tag_card: None,
                 picker_due: slint::Timer::default(),
                 sticker_card: None,
                 animations: emoji_animation::Animations::new(),
